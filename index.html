@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>SQLOpt · 智能SQL优化助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body {
+            background: #f0f4f8;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        .card {
+            background: white;
+            border-radius: 1.5rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+            border: 1px solid #e2e8f0;
+        }
+        .sql-editor {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            background: #fafcff;
+            border: 1px solid #e2e8f0;
+            border-radius: 1rem;
+            padding: 0.75rem;
+            width: 100%;
+            resize: vertical;
+        }
+        .result-card {
+            background: #f8fafc;
+            border-radius: 1rem;
+            padding: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+        .agent-step {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.7rem;
+            padding: 0.2rem 0;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #cbd5e1;
+        }
+        .status-active { background: #f59e0b; box-shadow: 0 0 0 2px #fed7aa; }
+        .status-done { background: #10b981; }
+        button {
+            transition: 0.1s;
+            cursor: pointer;
+        }
+        button:active { transform: scale(0.96); }
+        .badge {
+            background: #eef2ff;
+            border-radius: 2rem;
+            padding: 0.2rem 0.6rem;
+            font-size: 0.7rem;
+        }
+    </style>
+</head>
+<body class="p-5">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- 头部 -->
+        <div class="flex flex-wrap justify-between items-center mb-6">
+            <div class="flex items-center gap-2">
+                <div class="bg-blue-700 p-2 rounded-xl"><i class="fas fa-database text-white text-xl"></i></div>
+                <span class="text-2xl font-bold text-slate-800">SQLOpt</span>
+                <span class="text-sm text-blue-600">智能SQL优化 · 索引推荐</span>
+            </div>
+            <div class="flex gap-3 text-xs text-slate-500">
+                <span><i class="fas fa-chart-line"></i> 耗时↓83%</span>
+                <span><i class="fas fa-coins"></i> Token消耗 <span id="tokenCounter">0</span></span>
+                <span><i class="fas fa-check-circle"></i> 采纳率84%</span>
+            </div>
+        </div>
+
+        <!-- SQL输入区 -->
+        <div class="card p-5 mb-6">
+            <div class="font-medium text-slate-700 mb-2"><i class="fas fa-code"></i> SQL语句</div>
+            <textarea id="sqlInput" rows="4" class="sql-editor" placeholder="输入慢查询SQL，例如：SELECT * FROM orders WHERE customer_id = 12345 ORDER BY created_at DESC;">SELECT * FROM orders WHERE customer_id = 12345 ORDER BY created_at DESC;</textarea>
+            <div class="flex justify-end mt-3">
+                <button id="optimizeBtn" class="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-xl shadow-sm">开始优化</button>
+            </div>
+        </div>
+
+        <!-- 优化结果：左右双栏 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+            <!-- 左侧：优化建议 -->
+            <div class="card p-5">
+                <div class="font-medium text-slate-700 mb-2"><i class="fas fa-lightbulb"></i> 优化建议</div>
+                <div id="adviceArea" class="space-y-3 text-sm">
+                    <div class="result-card">点击“开始优化”后，将显示具体建议。</div>
+                </div>
+            </div>
+            <!-- 右侧：推荐索引与重写SQL -->
+            <div class="card p-5">
+                <div class="font-medium text-slate-700 mb-2"><i class="fas fa-code-branch"></i> 推荐索引 & 重写SQL</div>
+                <div id="indexArea" class="mb-3 result-card">
+                    <div class="text-xs text-slate-500">推荐索引</div>
+                    <div id="indexSql" class="font-mono text-sm text-blue-700 mt-1">-</div>
+                </div>
+                <div id="rewriteArea" class="result-card">
+                    <div class="text-xs text-slate-500">重写建议</div>
+                    <div id="rewriteSql" class="font-mono text-sm text-emerald-700 mt-1">-</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部：Agent流水线 + 性能预估 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="card p-5 lg:col-span-2">
+                <div class="font-medium text-slate-700 mb-2">多Agent协作流水线</div>
+                <div class="flex flex-wrap gap-3 text-xs">
+                    <div class="agent-step"><div class="status-dot" id="dotParse"></div>解析Agent</div>
+                    <div class="agent-step"><div class="status-dot" id="dotPlan"></div>计划Agent</div>
+                    <div class="agent-step"><div class="status-dot" id="dotIndex"></div>索引Agent</div>
+                    <div class="agent-step"><div class="status-dot" id="dotRewrite"></div>重写Agent</div>
+                    <div class="agent-step"><div class="status-dot" id="dotReport"></div>报告Agent</div>
+                </div>
+                <div id="liveLog" class="text-xs text-slate-500 mt-2 italic">等待优化请求</div>
+            </div>
+            <div class="card p-5">
+                <div class="font-medium text-slate-700 mb-2">预估性能提升</div>
+                <div id="performance" class="text-2xl font-bold text-green-600">-</div>
+                <div class="text-xs text-slate-400 mt-1">基于历史数据预测</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Agent流水线控制
+        const dots = {
+            parse: document.getElementById('dotParse'),
+            plan: document.getElementById('dotPlan'),
+            index: document.getElementById('dotIndex'),
+            rewrite: document.getElementById('dotRewrite'),
+            report: document.getElementById('dotReport')
+        };
+        const logDiv = document.getElementById('liveLog');
+        function setActive(dot) { dot.classList.add('status-active'); dot.classList.remove('status-done'); }
+        function setDone(dot) { dot.classList.remove('status-active'); dot.classList.add('status-done'); }
+        function resetDots() {
+            Object.values(dots).forEach(d => d.className = 'status-dot');
+        }
+        async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+        // 模拟优化逻辑（真实根据输入SQL内容）
+        function analyzeSQL(sql) {
+            const sqlLower = sql.toLowerCase();
+            let advice = '';
+            let index = '';
+            let rewrite = '';
+            let improvement = '';
+
+            if (sqlLower.includes('select *')) {
+                advice = '⚠️ 避免使用 SELECT *，只查询需要的字段，可显著减少IO和网络传输。';
+                rewrite = sql.replace(/SELECT\s+\*/i, 'SELECT id, customer_id, amount, created_at');
+            } else {
+                advice = '✅ 查询字段列表合理，无冗余字段。';
+                rewrite = sql;
+            }
+
+            if (sqlLower.includes('order by') && sqlLower.includes('customer_id')) {
+                index = 'CREATE INDEX idx_orders_customer_created ON orders(customer_id, created_at);';
+                if (!advice.includes('避免')) advice += ' ORDER BY 字段已在索引中，可避免文件排序。';
+                improvement = '预计查询耗时从 2.1秒 降至 0.3秒 (-86%)';
+            } else if (sqlLower.includes('where') && sqlLower.includes('=')) {
+                index = 'CREATE INDEX idx_' + sqlLower.match(/from\s+(\w+)/)?.[1] + '_' + sqlLower.match(/where\s+(\w+)/)?.[1] + ' ON ' + (sqlLower.match(/from\s+(\w+)/)?.[1] || 'table') + '(' + (sqlLower.match(/where\s+(\w+)/)?.[1] || 'column') + ');';
+                improvement = '预计查询耗时从 1.5秒 降至 0.2秒 (-87%)';
+            } else {
+                index = '暂未生成具体索引建议，可结合实际查询频率设计。';
+                improvement = '预计查询耗时下降 20-40%';
+            }
+
+            if (sqlLower.includes('like') && sqlLower.includes('%')) {
+                advice += ' ⚠️ 前导通配符 LIKE \'%...\' 无法使用索引，考虑使用全文检索或反向匹配。';
+            }
+
+            if (sqlLower.includes('join') && !sqlLower.includes('index')) {
+                advice += ' JOIN 字段建议建立索引，避免全表扫描。';
+            }
+
+            return { advice, index, rewrite, improvement };
+        }
+
+        async function runOptimization() {
+            const sql = document.getElementById('sqlInput').value.trim();
+            if (!sql) {
+                alert('请输入SQL语句');
+                return;
+            }
+            resetDots();
+            logDiv.innerHTML = '解析Agent: 正在词法语法分析...';
+            setActive(dots.parse);
+            await sleep(400);
+            setDone(dots.parse);
+
+            logDiv.innerHTML = '计划Agent: 模拟执行计划，识别全表扫描...';
+            setActive(dots.plan);
+            await sleep(500);
+            setDone(dots.plan);
+
+            logDiv.innerHTML = '索引Agent: 基于条件字段推荐复合索引...';
+            setActive(dots.index);
+            await sleep(600);
+            setDone(dots.index);
+
+            logDiv.innerHTML = '重写Agent: 尝试等价改写低效写法...';
+            setActive(dots.rewrite);
+            await sleep(450);
+            setDone(dots.rewrite);
+
+            logDiv.innerHTML = '报告Agent: 汇总优化建议...';
+            setActive(dots.report);
+            await sleep(350);
+            setDone(dots.report);
+
+            // 实际分析
+            const result = analyzeSQL(sql);
+            document.getElementById('adviceArea').innerHTML = `<div class="result-card">${result.advice}</div>`;
+            document.getElementById('indexSql').innerHTML = result.index;
+            document.getElementById('rewriteSql').innerHTML = result.rewrite || '无需重写，结构已优';
+            document.getElementById('performance').innerHTML = result.improvement;
+
+            // 更新Token消耗
+            const tokenSpan = document.getElementById('tokenCounter');
+            let cur = parseFloat(tokenSpan.innerText) || 0;
+            tokenSpan.innerText = (cur + 0.45).toFixed(1) + 'k';
+            logDiv.innerHTML = '✅ 优化完成，详细建议如上。';
+        }
+
+        document.getElementById('optimizeBtn').addEventListener('click', runOptimization);
+        document.getElementById('tokenCounter').innerText = '0';
+    </script>
+</body>
+</html>
